@@ -63,47 +63,47 @@ namespace Server
 		{
 			lock (lockObject)
 			{
+				if (meta == null)
+					throw new FaultException<DataFormatFault>(new DataFormatFault 
+					{ 
+						Message = "Meta is null", 
+						FaultType = "DataFormat", 
+						Timestamp = DateTime.UtcNow,
+						FieldName = "meta",
+						InvalidValue = "null"
+					});
+
+				// Validiramo metapodatke
+				if (string.IsNullOrWhiteSpace(meta.ParticipantId))
+					throw new FaultException<ValidationFault>(new ValidationFault 
+					{ 
+						Message = "ParticipantId cannot be empty", 
+						FaultType = "Validation", 
+						Timestamp = DateTime.UtcNow,
+						ValidationRule = "ParticipantId required"
+					});
+
+				if (string.IsNullOrWhiteSpace(meta.FileName))
+					throw new FaultException<ValidationFault>(new ValidationFault 
+					{ 
+						Message = "FileName cannot be empty", 
+						FaultType = "Validation", 
+						Timestamp = DateTime.UtcNow,
+						ValidationRule = "FileName required"
+					});
+
+				if (meta.TotalRows <= 0)
+					throw new FaultException<ValidationFault>(new ValidationFault 
+					{ 
+						Message = "TotalRows must be positive", 
+						FaultType = "Validation", 
+						Timestamp = DateTime.UtcNow,
+						ValidationRule = "TotalRows > 0",
+						ActualValue = meta.TotalRows
+					});
+
 				try
 				{
-					if (meta == null)
-						throw new FaultException<DataFormatFault>(new DataFormatFault 
-						{ 
-							Message = "Meta is null", 
-							FaultType = "DataFormat", 
-							Timestamp = DateTime.UtcNow,
-							FieldName = "meta",
-							InvalidValue = "null"
-						});
-
-					// Validiramo metapodatke
-					if (string.IsNullOrWhiteSpace(meta.ParticipantId))
-						throw new FaultException<ValidationFault>(new ValidationFault 
-						{ 
-							Message = "ParticipantId cannot be empty", 
-							FaultType = "Validation", 
-							Timestamp = DateTime.UtcNow,
-							ValidationRule = "ParticipantId required"
-						});
-
-					if (string.IsNullOrWhiteSpace(meta.FileName))
-						throw new FaultException<ValidationFault>(new ValidationFault 
-						{ 
-							Message = "FileName cannot be empty", 
-							FaultType = "Validation", 
-							Timestamp = DateTime.UtcNow,
-							ValidationRule = "FileName required"
-						});
-
-					if (meta.TotalRows <= 0)
-						throw new FaultException<ValidationFault>(new ValidationFault 
-						{ 
-							Message = "TotalRows must be positive", 
-							FaultType = "Validation", 
-							Timestamp = DateTime.UtcNow,
-							ValidationRule = "TotalRows > 0",
-							ActualValue = meta.TotalRows
-						});
-
 					currentParticipantId = meta.ParticipantId;
 					
 					// Kreiramo folder sa strukturom: Data/ParticipantId/YYYY-MM-DD/
@@ -136,9 +136,20 @@ namespace Server
 					Console.WriteLine($"Session initialized for Participant {currentParticipantId} - Expected {meta.TotalRows} rows");
 					return new Ack { Success = true, Message = "Session started", Status = "IN_PROGRESS" };
 				}
+				catch (FaultException)
+				{
+					throw;
+				}
 				catch (Exception ex)
 				{
-					return new Ack { Success = false, Message = ex.Message, Status = "NACK" };
+					throw new FaultException<DataFormatFault>(new DataFormatFault
+					{
+						Message = $"Session initialization error: {ex.Message}",
+						FaultType = "DataFormat",
+						Timestamp = DateTime.UtcNow,
+						FieldName = "SessionInit",
+						InvalidValue = ex.Message
+					});
 				}
 			}
 		}
@@ -147,32 +158,31 @@ namespace Server
 		{
 			lock (lockObject)
 			{
-				try
+				if (sessionWriter == null)
 				{
-					if (sessionWriter == null)
-					{
-						throw new FaultException<ValidationFault>(new ValidationFault 
-						{ 
-							Message = "Session not started", 
-							FaultType = "Validation", 
-							Timestamp = DateTime.UtcNow,
-							ValidationRule = "StartSession must be called first"
-						});
-					}
-					// Validiramo sample
-					ValidateEegSample(sample);
+					throw new FaultException<ValidationFault>(new ValidationFault 
+					{ 
+						Message = "Session not started", 
+						FaultType = "Validation", 
+						Timestamp = DateTime.UtcNow,
+						ValidationRule = "StartSession must be called first"
+					});
+				}
+
+				// Validiramo sample
+				ValidateEegSample(sample);
 
                     // Proveramo kvalitet podataka (baterija, kontakt)
                     CheckDataQualityWarnings(sample);
 
-					// Analitika I(stress/relaxation spikes)
-					CheckAnalytics(sample);
+				// Analitika I(stress/relaxation spikes)
+				CheckAnalytics(sample);
 
                     // Kontinuitet timestamp-a
                     CheckTimestampContinuity(sample);
 
-					// Provera za RowIndex
-					CheckRowIndexContinuity(sample);
+				// Provera za RowIndex
+				CheckRowIndexContinuity(sample);
 
                     //Upisujemo
                     try
@@ -215,6 +225,10 @@ namespace Server
 						OnSampleReceived?.Invoke(this, $"Sample {samplesReceived}");
 						return new Ack { Success = true, Message = "Sample accepted", Status = "IN_PROGRESS" };
 					}
+					catch (FaultException)
+					{
+						throw;
+					}
 					catch (Exception ioex)
 					{
 						string errorMsg = $"WriteError: {ioex.Message}";
@@ -228,12 +242,6 @@ namespace Server
 							InvalidValue = ioex.Message
 						});
 					}
-				}
-				catch (Exception ex)
-				{
-					rejectsWriter?.WriteLine($"{DateTime.UtcNow:O},{ex.Message.Replace(',', ';')},{SerializeEegSample(sample)}");
-					return new Ack { Success = false, Message = ex.Message, Status = "IN_PROGRESS" };
-				}
 			}
 		}
 
@@ -242,7 +250,13 @@ namespace Server
 			lock (lockObject)
 			{
 				if (sessionWriter == null)
-					return new Ack { Success = false, Message = "No active session", Status = "NACK" };
+					throw new FaultException<ValidationFault>(new ValidationFault 
+					{ 
+						Message = "No active session", 
+						FaultType = "Validation", 
+						Timestamp = DateTime.UtcNow,
+						ValidationRule = "Session must be started before ending"
+					});
 
 				string finalPath = Path.Combine(currentSessionDirectory, "session.csv");
 				// Capture values before Dispose resets them
@@ -313,15 +327,15 @@ namespace Server
 					ActualValue = sample.Battery
 				});
 
-			if (sample.ContactQuality < 0 || sample.ContactQuality > 5)
+			if (sample.ContactQuality < 0 || sample.ContactQuality > 100)
 				throw new FaultException<ValidationFault>(new ValidationFault 
 				{ 
 					Message = $"ContactQuality value out of range: {sample.ContactQuality}", 
 					FaultType = "Validation", 
 					Timestamp = DateTime.UtcNow,
-					ValidationRule = "ContactQuality 0-5",
+					ValidationRule = "ContactQuality 0-100",
 					ExpectedMin = 0,
-					ExpectedMax = 5,
+					ExpectedMax = 100,
 					ActualValue = sample.ContactQuality
 				});
 

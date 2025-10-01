@@ -15,7 +15,7 @@ namespace Common
             double.Parse(ConfigurationManager.AppSettings["BatteryLowThreshold"] ?? "20", CultureInfo.InvariantCulture);
 
         public static int ContactQualityMin => 
-            int.Parse(ConfigurationManager.AppSettings["ContactQualityMin"] ?? "2", CultureInfo.InvariantCulture);
+            int.Parse(ConfigurationManager.AppSettings["ContactQualityMin"] ?? "30", CultureInfo.InvariantCulture);
 
         public static int TimestampSkewMaxMs => 
             int.Parse(ConfigurationManager.AppSettings["TimestampSkewMaxMs"] ?? "4000", CultureInfo.InvariantCulture);

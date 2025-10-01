@@ -76,25 +76,23 @@ namespace Client
                 if (line == null)
                     return false; // EOF
 
-                rowIndex++;
-
                 if (!headerSkipped)
                 {
-                    headerSkipped = true;
                     if (IsHeaderLine(line))
                     {
+                        headerSkipped = true;
                         Console.WriteLine($"Skipping header: {line.Substring(0, Math.Min(50, line.Length))}...");
                         continue;
                     }
-                    else
-                    {
-                        // Prva linija nije header
-                        rowIndex = 1;
-                    }
+                    // Ako nema headera, oznacavamo da je header preskocen i nastavljamo sa obradom linije kao podataka
+                    headerSkipped = true;
                 }
 
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
+
+                // Inkrementiramo rowIndex samo za stvarne podatke
+                rowIndex++;
 
                 // Parsiramo liniju
                 if (EegSample.TryParseCsv(line, rowIndex, out sample, out string error))
